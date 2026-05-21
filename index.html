@@ -784,6 +784,39 @@ async function loadMap() {
   capDotGroup = mapGroup.append('g').attr('id', 'cap-dots');
   buildCapitalDots();
 
+  // Minimum click hit-area pass — for countries whose projected bounding box
+  // is smaller than MIN_HIT_PX × MIN_HIT_PX pixels, append an invisible circle
+  // centred on the path centroid. Carries the same click handler so no game
+  // logic changes. Also counter-scales with zoom like capital dots.
+  const MIN_HIT_PX = 16; // minimum diameter in screen pixels
+  const hitGroup = mapGroup.append('g').attr('id', 'hit-areas');
+  Object.entries(geoIndex).forEach(([id, { feature }]) => {
+    const [[x0, y0], [x1, y1]] = pathGen.bounds(feature);
+    const bw = x1 - x0, bh = y1 - y0;
+    if (bw >= MIN_HIT_PX && bh >= MIN_HIT_PX) return; // large enough already
+    const [cx, cy] = pathGen.centroid(feature);
+    if (!isFinite(cx) || !isFinite(cy)) return;
+    const r = MIN_HIT_PX / 2;
+    hitGroup.append('circle')
+      .attr('data-tx', cx).attr('data-ty', cy)
+      .attr('transform', `translate(${cx},${cy})`)
+      .attr('r', r)
+      .attr('fill', 'none')
+      .attr('stroke', 'none')
+      .attr('pointer-events', 'all')
+      .attr('class', 'country-hit')
+      .on('click', (event) => { event.stopPropagation(); handleMapClick(id); });
+  });
+
+  // Keep hit-area circles pixel-constant across zoom levels
+  zoomBehavior.on('zoom.hits', (event) => {
+    const k = event.transform.k;
+    hitGroup.selectAll('circle').attr('transform', function () {
+      const tx = this.getAttribute('data-tx'), ty = this.getAttribute('data-ty');
+      return `translate(${tx},${ty}) scale(${1 / k})`;
+    });
+  });
+
   initIdle();
 }
 
